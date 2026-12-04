@@ -43,6 +43,7 @@ type SmtpConfig struct {
 }
 
 type TelegramConfig struct {
+	messageHTML                      bool
 	telegramChatIds                  string
 	telegramBotToken                 string
 	telegramApiPrefix                string
@@ -65,6 +66,7 @@ type TelegramAPIMessage struct {
 }
 
 type FormattedEmail struct {
+	htmlText    string
 	text        string
 	attachments []*FormattedAttachment
 }
@@ -123,6 +125,7 @@ func main() {
 			telegramApiPrefix:                c.String("telegram-api-prefix"),
 			telegramApiTimeoutSeconds:        c.Float64("telegram-api-timeout-seconds"),
 			messageTemplate:                  c.String("message-template"),
+			messageHTML:                      c.Bool("message-html"),
 			forwardedAttachmentMaxSize:       int(forwardedAttachmentMaxSize),
 			forwardedAttachmentMaxPhotoSize:  int(forwardedAttachmentMaxPhotoSize),
 			forwardedAttachmentRespectErrors: c.Bool("forwarded-attachment-respect-errors"),
@@ -177,6 +180,11 @@ func main() {
 			Usage:   "Telegram message template",
 			Value:   "From: {from}\\nTo: {to}\\nSubject: {subject}\\n\\n{body}\\n\\n{attachments_details}",
 			EnvVars: []string{"ST_TELEGRAM_MESSAGE_TEMPLATE"},
+		},
+		&cli.BoolFlag{
+			Name:    "message-html",
+			Usage:   "Convert email HTML to Telegram formatting (plain text by default)",
+			EnvVars: []string{"ST_MESSAGE_HTML"},
 		},
 		&cli.Float64Flag{
 			Name:    "telegram-api-timeout-seconds",
@@ -330,6 +338,11 @@ func SendMessageToChat(
 	// out of the box.
 	//
 	// See: https://golang.org/pkg/net/http/#ProxyFromEnvironment
+	values := url.Values{"chat_id": {chatId}, "text": {message.text}}
+	if message.htmlText != "" {
+		values.Set("text", message.htmlText)
+		values.Set("parse_mode", "HTML")
+	}
 	resp, err := client.PostForm(
 		// https://core.telegram.org/bots/api#sendmessage
 		fmt.Sprintf(
@@ -337,7 +350,7 @@ func SendMessageToChat(
 			telegramConfig.telegramApiPrefix,
 			telegramConfig.telegramBotToken,
 		),
-		url.Values{"chat_id": {chatId}, "text": {message.text}},
+		values,
 	)
 	if err != nil {
 		return nil, err
@@ -509,6 +522,8 @@ func FormatEmail(e *mail.Envelope, telegramConfig *TelegramConfig) (*FormattedEm
 		)
 	}
 
+	htmlText := FormatTelegramHTML(e.MailFrom.String(), JoinEmailAddresses(e.RcptTo),
+		env.GetHeader("subject"), env.HTML, text, formattedAttachmentsDetails, telegramConfig)
 	fullMessageText, truncatedMessageText := FormatMessage(
 		e.MailFrom.String(),
 		JoinEmailAddresses(e.RcptTo),
@@ -520,6 +535,7 @@ func FormatEmail(e *mail.Envelope, telegramConfig *TelegramConfig) (*FormattedEm
 	if truncatedMessageText == "" { // no need to truncate
 		return &FormattedEmail{
 			text:        fullMessageText,
+			htmlText:    htmlText,
 			attachments: attachments,
 		}, nil
 	} else {
@@ -539,6 +555,7 @@ func FormatEmail(e *mail.Envelope, telegramConfig *TelegramConfig) (*FormattedEm
 		attachments := append([]*FormattedAttachment{at}, attachments...)
 		return &FormattedEmail{
 			text:        truncatedMessageText,
+			htmlText:    htmlText,
 			attachments: attachments,
 		}, nil
 	}
