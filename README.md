@@ -50,3 +50,21 @@ docker run \
     -e ST_TELEGRAM_MESSAGE_TEMPLATE="Subject: {subject}\\n\\n{body}" \
     kostyaesmukov/smtp_to_telegram
 ```
+
+## Optional Telegram formatting
+
+Set `ST_MESSAGE_HTML=true` (or `--message-html`) to prefer the HTML part of an
+email and convert it to Telegram's supported HTML formatting. The default stays
+plain text. Plain-text-only emails are always sent literally.
+
+The converter preserves bold, italic, underlined and struck text, turns headings
+into bold text, and keeps named HTTP, HTTPS and mailto links. Paragraphs, lists
+and table rows become readable text. CSS, scripts and page metadata are removed;
+unsupported formatting is reduced to its text content. The subject is bold,
+and envelope addresses, subject text and attachment details are escaped.
+Message templates remain plain text; the converter adds the formatting.
+
+If the formatted payload exceeds `--message-length-to-send-as-file` or 4096
+UTF-16 units, including markup, the existing plain-text delivery path is used.
+This conservative limit avoids cutting through tags. Existing truncation,
+full-text attachments and attachment forwarding remain unchanged.
